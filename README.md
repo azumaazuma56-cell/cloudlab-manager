@@ -5,7 +5,7 @@ Machine) di atas emulator lokal **Ministack/LocalStack**, dengan backend
 Flask + `boto3` dan frontend HTML/CSS/JS murni. UI bertema "buku catatan
 laboratorium cloud" dengan palet **coklat – abu-abu – cream**.
 
-> Manual penggunaan lengkap tersedia di `CloudLab-Manager-Manual.pdf`.
+
 
 ## Fitur
 
