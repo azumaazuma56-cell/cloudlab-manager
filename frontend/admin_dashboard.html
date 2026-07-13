@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudLab Manager — Admin · EC2</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="brand-mark">CLOUDLAB<span>://</span>MANAGER</div>
+    <nav>
+      <a class="nav-item active" href="admin_dashboard.html">▣ EC2 Instances</a>
+      <a class="nav-item" href="activity.html">≡ Riwayat Aktivitas</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="eyebrow" style="margin-bottom: 6px;">Masuk sebagai</div>
+      <div class="mono" style="font-size: 13px; margin-bottom: 14px;" id="whoami">—</div>
+      <button class="btn-ghost" style="width:100%;" id="logoutBtn">Keluar</button>
+    </div>
+  </aside>
+
+  <div>
+    <div class="topbar">
+      <div class="eyebrow">Panel Admin / Manajemen Virtual Machine</div>
+      <div class="status-pill"><span class="dot" id="connDot"></span><span id="connLabel">Memeriksa koneksi…</span></div>
+    </div>
+
+    <main class="main-content">
+
+      <div class="section-header">
+        <div>
+          <h2 style="font-size: 22px; margin-bottom: 6px;">EC2 Instances</h2>
+          <p style="margin:0;">Kelola Virtual Machine simulasi di atas Ministack.</p>
+        </div>
+        <button class="btn-compute" id="openDeployBtn">+ Deploy Instance</button>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card tone-compute">
+          <div class="stat-value" id="statTotal">—</div>
+          <div class="stat-label">Total Instance</div>
+        </div>
+        <div class="stat-card tone-compute">
+          <div class="stat-value" id="statRunning">—</div>
+          <div class="stat-label">Sedang Berjalan</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statStopped">—</div>
+          <div class="stat-label">Berhenti</div>
+        </div>
+      </div>
+
+      <div class="panel tone-compute" id="deployPanel" style="display:none; margin-bottom: 24px;">
+        <div class="eyebrow" style="margin-bottom: 14px;">Deploy Instance Baru</div>
+        <form id="deployForm" style="display:grid; grid-template-columns: 1fr 1fr; gap: 0 16px;">
+          <div>
+            <label>Nama Instance</label>
+            <input type="text" id="instName" placeholder="vm-praktikum-01" required>
+          </div>
+          <div>
+            <label>Tipe Instance</label>
+            <select id="instType">
+              <option value="t2.micro">t2.micro</option>
+              <option value="t2.small">t2.small</option>
+              <option value="t3.medium">t3.medium</option>
+            </select>
+          </div>
+          <div style="grid-column: 1 / -1; display:flex; gap:10px;">
+            <button type="submit" class="btn-compute" id="deploySubmitBtn">Deploy</button>
+            <button type="button" class="btn-ghost" id="cancelDeployBtn">Batal</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="toolbar-row">
+        <input type="text" id="searchInput" class="search-input" placeholder="Cari nama atau instance ID…">
+        <select id="stateFilter" style="width:auto;">
+          <option value="">Semua status</option>
+          <option value="running">Running</option>
+          <option value="stopped">Stopped</option>
+          <option value="pending">Pending</option>
+        </select>
+      </div>
+
+      <div class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Instance</th>
+              <th>ID</th>
+              <th>Tipe</th>
+              <th>Status</th>
+              <th style="text-align:right;">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="instanceTableBody">
+            <tr><td colspan="5" class="empty-state">Memuat data instance…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+CloudLab.guard('admin');
+document.getElementById('whoami').textContent = `${CloudLab.getUsername()} (admin)`;
+document.getElementById('logoutBtn').addEventListener('click', CloudLab.logout);
+
+const tbody = document.getElementById('instanceTableBody');
+const deployPanel = document.getElementById('deployPanel');
+const searchInput = document.getElementById('searchInput');
+const stateFilter = document.getElementById('stateFilter');
+
+document.getElementById('openDeployBtn').addEventListener('click', () => {
+  deployPanel.style.display = deployPanel.style.display === 'none' ? 'block' : 'none';
+});
+document.getElementById('cancelDeployBtn').addEventListener('click', () => {
+  deployPanel.style.display = 'none';
+});
+
+function badgeFor(state) {
+  const map = { running: 'badge-running', stopped: 'badge-stopped', pending: 'badge-pending', terminated: 'badge-terminated', 'shutting-down': 'badge-terminated' };
+  return `<span class="badge ${map[state] || 'badge-stopped'}">${CloudLab.escapeHtml(state)}</span>`;
+}
+
+async function loadStats() {
+  try {
+    const res = await CloudLab.apiFetch('/api/stats');
+    const data = await res.json();
+    if (data.status === 'success') {
+      document.getElementById('statTotal').textContent = data.stats.total_instances;
+      document.getElementById('statRunning').textContent = data.stats.running;
+      document.getElementById('statStopped').textContent = data.stats.stopped;
+    }
+  } catch (err) { /* biarkan tampil "—" kalau gagal, tidak fatal */ }
+}
+
+let searchDebounce;
+function scheduleReload() {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(loadInstances, 250);
+}
+searchInput.addEventListener('input', scheduleReload);
+stateFilter.addEventListener('change', loadInstances);
+
+async function loadInstances() {
+  tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Memuat data instance…</td></tr>`;
+  try {
+    const params = new URLSearchParams();
+    if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
+    if (stateFilter.value) params.set('state', stateFilter.value);
+
+    const res = await CloudLab.apiFetch(`/api/ec2/instances?${params.toString()}`);
+    const data = await res.json();
+
+    if (data.status !== 'success') {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Gagal memuat: ${CloudLab.escapeHtml(data.message)}</td></tr>`;
+      return;
+    }
+
+    if (data.instances.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Tidak ada instance yang cocok. Klik "+ Deploy Instance" untuk membuat baru.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = data.instances.map(inst => `
+      <tr>
+        <td>${CloudLab.escapeHtml(inst.name)}</td>
+        <td class="cell-id">${CloudLab.escapeHtml(inst.id)}</td>
+        <td class="mono">${CloudLab.escapeHtml(inst.type)}</td>
+        <td>${badgeFor(inst.state)}</td>
+        <td class="cell-actions">
+          ${inst.state !== 'running' && inst.state !== 'terminated' ? `<button class="btn-ghost" onclick="doAction('${inst.id}','start')">Start</button>` : ''}
+          ${inst.state === 'running' ? `<button class="btn-ghost" onclick="doAction('${inst.id}','stop')">Stop</button>` : ''}
+          ${inst.state === 'running' ? `<button class="btn-ghost" onclick="doAction('${inst.id}','reboot')">Reboot</button>` : ''}
+          ${inst.state !== 'terminated' ? `<button class="btn-danger" onclick="doAction('${inst.id}','terminate')">Terminate</button>` : ''}
+        </td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Tidak dapat terhubung ke server backend.</td></tr>`;
+  }
+}
+
+async function doAction(id, action) {
+  if (action === 'terminate' && !confirm('Terminate instance ini? Aksi tidak dapat dibatalkan.')) return;
+  try {
+    const method = action === 'terminate' ? 'DELETE' : 'POST';
+    const path = action === 'terminate' ? `/api/ec2/instances/${id}` : `/api/ec2/instances/${id}/${action}`;
+    const res = await CloudLab.apiFetch(path, { method });
+    const data = await res.json();
+    CloudLab.toast(data.message, data.status === 'success' ? 'success' : 'error');
+    loadInstances();
+    loadStats();
+  } catch (err) {
+    CloudLab.toast('Aksi gagal dijalankan.', 'error');
+  }
+}
+
+document.getElementById('deployForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('deploySubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Memproses…';
+
+  try {
+    const res = await CloudLab.apiFetch('/api/ec2/instances', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('instName').value,
+        instance_type: document.getElementById('instType').value,
+      }),
+    });
+    const data = await res.json();
+    CloudLab.toast(data.message, data.status === 'success' ? 'success' : 'error');
+    if (data.status === 'success') {
+      deployPanel.style.display = 'none';
+      document.getElementById('deployForm').reset();
+      loadInstances();
+      loadStats();
+    }
+  } catch (err) {
+    CloudLab.toast('Gagal deploy instance.', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Deploy';
+  }
+});
+
+CloudLab.checkHealth(document.getElementById('connDot'), document.getElementById('connLabel'));
+loadStats();
+loadInstances();
+</script>
+</body>
+</html>

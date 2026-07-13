@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudLab Manager — Masuk</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="login-shell">
+
+  <div class="login-hero">
+    <div class="brand-mark">CLOUDLAB<span>://</span>MANAGER</div>
+    <h1 style="font-size: 28px; max-width: 380px; margin-bottom: 14px;">
+      Laboratorium cloud lokal, tanpa biaya AWS asli.
+    </h1>
+    <p style="max-width: 380px;">
+      Simulasi EC2 &amp; S3 di atas emulator Ministack — dipakai untuk
+      latihan praktikum manajemen resource cloud secara aman dan lokal.
+    </p>
+
+    <svg class="node-diagram" viewBox="0 0 420 220" style="margin-top: 40px;">
+      <line class="line" x1="80" y1="60" x2="210" y2="110"/>
+      <line class="line" x1="340" y1="60" x2="210" y2="110"/>
+      <line class="line" x1="210" y1="110" x2="210" y2="170"/>
+
+      <rect class="node-box" x="20" y="30" width="120" height="60" rx="3"/>
+      <text class="label" x="35" y="55">EC2::INSTANCE</text>
+      <text class="label" x="35" y="72" fill="#A6957A">t2.micro · admin</text>
+
+      <rect class="node-box" x="280" y="30" width="120" height="60" rx="3"/>
+      <text class="label" x="295" y="55">S3::BUCKET</text>
+      <text class="label" x="295" y="72" fill="#A6957A">file praktikum</text>
+
+      <rect class="node-box" x="150" y="90" width="120" height="46" rx="3" style="stroke:#5C574C;"/>
+      <text class="label" x="165" y="118" fill="#5C574C">MINISTACK :4566</text>
+
+      <rect class="node-box" x="150" y="170" width="120" height="40" rx="3" style="stroke:#8A5A34;"/>
+      <text class="label" x="172" y="194" fill="#8A5A34">FLASK API</text>
+    </svg>
+  </div>
+
+  <div class="login-form-side">
+    <div class="login-card panel">
+      <div class="eyebrow" style="margin-bottom: 8px;">Autentikasi</div>
+      <h2 style="font-size: 22px; margin-bottom: 26px;">Masuk ke akun Anda</h2>
+
+      <div id="errorBanner" class="error-banner"></div>
+
+      <form id="loginForm">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="admin / praktikan" required autocomplete="username">
+
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="••••••••" required autocomplete="current-password">
+
+        <button type="submit" class="btn-primary" style="width: 100%; padding: 13px;" id="loginBtn">
+          Masuk →
+        </button>
+      </form>
+
+      <div class="demo-hint">
+        <div><b>DEMO — ADMIN</b> · admin / admin123 · akses EC2</div>
+        <div><b>DEMO — USER</b> · praktikan / mhs123 · akses S3</div>
+      </div>
+
+      <div class="auth-switch">Belum punya akun? <a href="register.html">Daftar sebagai user</a></div>
+    </div>
+  </div>
+
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+  const loginForm = document.getElementById('loginForm');
+  const errorBanner = document.getElementById('errorBanner');
+  const loginBtn = document.getElementById('loginBtn');
+
+  // Kalau sudah login, langsung arahkan ke dashboard yang sesuai
+  const existingToken = CloudLab.getToken();
+  if (existingToken) {
+    const role = CloudLab.getRole();
+    window.location.href = role === 'admin' ? 'admin_dashboard.html' : 'user_dashboard.html';
+  }
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBanner.style.display = 'none';
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Memeriksa…';
+
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      const res = await fetch(`${CloudLab.API_BASE}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+
+      if (data.status === 'success') {
+        CloudLab.setSession(data.token, data.role, data.username);
+        window.location.href = data.role === 'admin' ? 'admin_dashboard.html' : 'user_dashboard.html';
+      } else {
+        errorBanner.textContent = data.message || 'Login gagal.';
+        errorBanner.style.display = 'block';
+      }
+    } catch (err) {
+      errorBanner.textContent = 'Tidak dapat terhubung ke server backend (port 5000).';
+      errorBanner.style.display = 'block';
+    } finally {
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Masuk →';
+    }
+  });
+</script>
+</body>
+</html>

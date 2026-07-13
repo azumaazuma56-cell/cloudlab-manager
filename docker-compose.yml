@@ -1,0 +1,94 @@
+services:
+
+  # -------------------------------------------------------------------------
+  # Emulator AWS lokal (pengganti gratis LocalStack). Menyediakan EC2 & S3
+  # yang dipakai backend Flask lewat boto3.
+  # -------------------------------------------------------------------------
+  ministack:
+    image: ministackorg/ministack:latest
+    container_name: cloudlab-ministack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=ec2,s3
+      - PERSIST_STATE=1
+      - DEFAULT_REGION=us-east-1
+    volumes:
+      - ministack_data:/var/lib/ministack
+    healthcheck:
+      # Image ini TIDAK menyertakan curl/wget, jadi healthcheck-nya pakai
+      # Python (sudah pasti ada di image) memanggil endpoint resmi
+      # /_ministack/health (bukan /_localstack/health).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4566/_ministack/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # StackPort: browser resource AWS (opsional, buat cek isi bucket S3 /
+  # instance EC2 langsung tanpa lewat dashboard aplikasi). Buka di :8080.
+  # -------------------------------------------------------------------------
+  stackport:
+    image: davireis/stackport:latest
+    container_name: cloudlab-stackport
+    ports:
+      - "8080:8080"
+    environment:
+      - AWS_ENDPOINT_URL=http://ministack:4566
+      - AWS_ACCESS_KEY_ID=121212121212
+      - AWS_SECRET_ACCESS_KEY=admin123
+      - AWS_REGION=us-east-1
+      - STACKPORT_ALLOW_WRITES=true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      ministack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Backend Flask + boto3 (API aplikasi CloudLab Manager).
+  # -------------------------------------------------------------------------
+  backend:
+    build: ./backend
+    container_name: cloudlab-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - LOCALSTACK_ENDPOINT=http://ministack:4566
+      - AWS_ACCESS_KEY_ID=121212121212
+      - AWS_SECRET_ACCESS_KEY=admin123
+      - AWS_REGION=us-east-1
+      - S3_BUCKET_NAME=ember-data-akademik-lokal
+      - SECRET_KEY=${SECRET_KEY:-ganti-dengan-string-acak-yang-panjang}
+      - DATA_DIR=/app/data
+    volumes:
+      - backend_db:/app/data
+    depends_on:
+      ministack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Frontend statis (HTML/CSS/JS murni) disajikan lewat Nginx. Buka di :8000.
+  # -------------------------------------------------------------------------
+  frontend:
+    image: nginx:alpine
+    container_name: cloudlab-frontend
+    ports:
+      - "8000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  ministack_data:
+  backend_db:

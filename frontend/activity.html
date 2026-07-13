@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudLab Manager — Riwayat Aktivitas</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="brand-mark">CLOUDLAB<span>://</span>MANAGER</div>
+    <nav>
+      <a class="nav-item" id="navHome" href="#">▣ —</a>
+      <a class="nav-item active" href="activity.html">≡ Riwayat Aktivitas</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="eyebrow" style="margin-bottom: 6px;">Masuk sebagai</div>
+      <div class="mono" style="font-size: 13px; margin-bottom: 14px;" id="whoami">—</div>
+      <button class="btn-ghost" style="width:100%;" id="logoutBtn">Keluar</button>
+    </div>
+  </aside>
+
+  <div>
+    <div class="topbar">
+      <div class="eyebrow" id="topbarLabel">Riwayat Aktivitas</div>
+      <div class="status-pill"><span class="dot" id="connDot"></span><span id="connLabel">Memeriksa koneksi…</span></div>
+    </div>
+
+    <main class="main-content">
+
+      <div class="section-header">
+        <div>
+          <h2 style="font-size: 22px; margin-bottom: 6px;">Riwayat Aktivitas</h2>
+          <p style="margin:0;" id="pageDesc">Jejak audit aksi yang tercatat di sistem.</p>
+        </div>
+        <button class="btn-ghost" id="refreshBtn">↻ Muat Ulang</button>
+      </div>
+
+      <div class="panel">
+        <div class="activity-list" id="activityList">
+          <div class="empty-state">Memuat riwayat aktivitas…</div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+CloudLab.guard();
+const role = CloudLab.getRole();
+document.getElementById('whoami').textContent = `${CloudLab.getUsername()} (${role})`;
+document.getElementById('logoutBtn').addEventListener('click', CloudLab.logout);
+
+const navHome = document.getElementById('navHome');
+if (role === 'admin') {
+  navHome.textContent = '▣ EC2 Instances';
+  navHome.href = 'admin_dashboard.html';
+  document.getElementById('pageDesc').textContent = 'Semua aktivitas seluruh user tercatat di sini untuk pengawasan lab.';
+} else {
+  navHome.textContent = '▣ File Praktikum';
+  navHome.href = 'user_dashboard.html';
+  document.getElementById('pageDesc').textContent = 'Riwayat aktivitas akun Anda sendiri.';
+}
+
+const listEl = document.getElementById('activityList');
+
+async function loadActivity() {
+  listEl.innerHTML = `<div class="empty-state">Memuat riwayat aktivitas…</div>`;
+  try {
+    const res = await CloudLab.apiFetch('/api/activity-log?limit=100');
+    const data = await res.json();
+    if (data.status !== 'success') {
+      listEl.innerHTML = `<div class="empty-state">Gagal memuat: ${CloudLab.escapeHtml(data.message)}</div>`;
+      return;
+    }
+    CloudLab.renderActivityLog(data.logs, listEl, { showUser: role === 'admin' });
+  } catch (err) {
+    listEl.innerHTML = `<div class="empty-state">Tidak dapat terhubung ke server backend.</div>`;
+  }
+}
+
+document.getElementById('refreshBtn').addEventListener('click', loadActivity);
+
+CloudLab.checkHealth(document.getElementById('connDot'), document.getElementById('connLabel'));
+loadActivity();
+</script>
+</body>
+</html>

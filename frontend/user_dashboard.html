@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudLab Manager — User · S3</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="brand-mark">CLOUDLAB<span>://</span>MANAGER</div>
+    <nav>
+      <a class="nav-item active" href="user_dashboard.html">▣ File Praktikum</a>
+      <a class="nav-item" href="activity.html">≡ Riwayat Aktivitas</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="eyebrow" style="margin-bottom: 6px;">Masuk sebagai</div>
+      <div class="mono" style="font-size: 13px; margin-bottom: 14px;" id="whoami">—</div>
+      <button class="btn-ghost" style="width:100%;" id="logoutBtn">Keluar</button>
+    </div>
+  </aside>
+
+  <div>
+    <div class="topbar">
+      <div class="eyebrow">Panel User / Penyimpanan File Praktikum</div>
+      <div class="status-pill"><span class="dot" id="connDot"></span><span id="connLabel">Memeriksa koneksi…</span></div>
+    </div>
+
+    <main class="main-content">
+
+      <div class="section-header">
+        <div>
+          <h2 style="font-size: 22px; margin-bottom: 6px;">Bucket S3</h2>
+          <p style="margin:0;">Unggah dan kelola file praktikum di bucket lokal.</p>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="statTotalFiles">—</div>
+          <div class="stat-label">Total File</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statTotalSize">—</div>
+          <div class="stat-label">Total Ukuran</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom: 24px;">
+        <div class="eyebrow" style="margin-bottom: 14px;">Unggah File</div>
+        <form id="uploadForm">
+          <div class="upload-drop" id="dropZone">
+            <input type="file" id="fileInput" style="display:none;">
+            <div id="dropLabel">Klik untuk memilih file, atau tarik &amp; lepas di sini</div>
+          </div>
+          <button type="submit" class="btn-primary" id="uploadBtn">Unggah ke Bucket</button>
+        </form>
+        <div class="field-hint" style="margin-top:12px;">Maks. 25 MB per file. Ekstensi executable (.exe, .sh, .bat, dll.) tidak diizinkan.</div>
+      </div>
+
+      <div class="toolbar-row">
+        <input type="text" id="searchInput" class="search-input" placeholder="Cari nama file…">
+      </div>
+
+      <div class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Nama File</th>
+              <th>Ukuran</th>
+              <th>Terakhir Diubah</th>
+              <th style="text-align:right;">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="fileTableBody">
+            <tr><td colspan="4" class="empty-state">Memuat daftar file…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+CloudLab.guard('user');
+document.getElementById('whoami').textContent = `${CloudLab.getUsername()} (user)`;
+document.getElementById('logoutBtn').addEventListener('click', CloudLab.logout);
+
+const tbody = document.getElementById('fileTableBody');
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const dropLabel = document.getElementById('dropLabel');
+const searchInput = document.getElementById('searchInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) dropLabel.textContent = `Terpilih: ${fileInput.files[0].name}`;
+});
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = 'var(--accent-compute)'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = 'var(--border-line)'; });
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.style.borderColor = 'var(--border-line)';
+  if (e.dataTransfer.files.length) {
+    fileInput.files = e.dataTransfer.files;
+    dropLabel.textContent = `Terpilih: ${fileInput.files[0].name}`;
+  }
+});
+
+async function loadStats() {
+  try {
+    const res = await CloudLab.apiFetch('/api/stats');
+    const data = await res.json();
+    if (data.status === 'success') {
+      document.getElementById('statTotalFiles').textContent = data.stats.total_files;
+      document.getElementById('statTotalSize').textContent = CloudLab.formatBytes(data.stats.total_size);
+    }
+  } catch (err) { /* biarkan tampil "—" kalau gagal, tidak fatal */ }
+}
+
+let searchDebounce;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(loadFiles, 250);
+});
+
+async function loadFiles() {
+  tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Memuat daftar file…</td></tr>`;
+  try {
+    const params = new URLSearchParams();
+    if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
+
+    const res = await CloudLab.apiFetch(`/api/s3/files?${params.toString()}`);
+    const data = await res.json();
+
+    if (data.status !== 'success') {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Gagal memuat: ${CloudLab.escapeHtml(data.message)}</td></tr>`;
+      return;
+    }
+
+    if (data.files.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Tidak ada file yang cocok. Unggah file praktikum pertama Anda.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = data.files.map(f => `
+      <tr>
+        <td>${CloudLab.escapeHtml(f.name)}</td>
+        <td class="mono">${CloudLab.formatBytes(f.size)}</td>
+        <td class="cell-id">${CloudLab.escapeHtml(f.last_modified)}</td>
+        <td class="cell-actions">
+          <button class="btn-ghost" onclick="downloadFile('${encodeURIComponent(f.name)}')">Unduh</button>
+          <button class="btn-danger" onclick="deleteFile('${encodeURIComponent(f.name)}')">Hapus</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Tidak dapat terhubung ke server backend.</td></tr>`;
+  }
+}
+
+async function downloadFile(encodedName) {
+  try {
+    const res = await CloudLab.apiFetch(`/api/s3/download/${encodedName}`);
+    if (!res.ok) { CloudLab.toast('Gagal mengunduh file.', 'error'); return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = decodeURIComponent(encodedName);
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    CloudLab.toast('Gagal mengunduh file.', 'error');
+  }
+}
+
+async function deleteFile(encodedName) {
+  const name = decodeURIComponent(encodedName);
+  if (!confirm(`Hapus file "${name}"?`)) return;
+  try {
+    const res = await CloudLab.apiFetch(`/api/s3/files/${encodedName}`, { method: 'DELETE' });
+    const data = await res.json();
+    CloudLab.toast(data.message, data.status === 'success' ? 'success' : 'error');
+    loadFiles();
+    loadStats();
+  } catch {
+    CloudLab.toast('Gagal menghapus file.', 'error');
+  }
+}
+
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!fileInput.files.length) { CloudLab.toast('Pilih file terlebih dahulu.', 'error'); return; }
+
+  const btn = document.getElementById('uploadBtn');
+  btn.disabled = true;
+  btn.textContent = 'Mengunggah…';
+
+  const formData = new FormData();
+  formData.append('file', fileInput.files[0]);
+
+  try {
+    const res = await CloudLab.apiFetch('/api/s3/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    CloudLab.toast(data.message, data.status === 'success' ? 'success' : 'error');
+    if (data.status === 'success') {
+      fileInput.value = '';
+      dropLabel.textContent = 'Klik untuk memilih file, atau tarik & lepas di sini';
+      loadFiles();
+      loadStats();
+    }
+  } catch {
+    CloudLab.toast('Gagal mengunggah file.', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Unggah ke Bucket';
+  }
+});
+
+CloudLab.checkHealth(document.getElementById('connDot'), document.getElementById('connLabel'));
+loadStats();
+loadFiles();
+</script>
+</body>
+</html>
